@@ -74,6 +74,42 @@
           </table>
         </div>
       </div>
+
+      <div class="card">
+        <div class="card-header">
+          <h3 class="card-title">{{ t('orders.submittedTitle') }} ({{ restockingOrders.length }})</h3>
+        </div>
+        <div v-if="restockingError" class="error">{{ restockingError }}</div>
+        <div v-else-if="restockingOrders.length === 0" class="empty-state">{{ t('orders.submittedEmpty') }}</div>
+        <div v-else class="table-container">
+          <table>
+            <thead>
+              <tr>
+                <th>{{ t('orders.submittedTable.orderId') }}</th>
+                <th>{{ t('orders.submittedTable.items') }}</th>
+                <th>{{ t('orders.submittedTable.total') }}</th>
+                <th>{{ t('orders.submittedTable.submitted') }}</th>
+                <th>{{ t('orders.submittedTable.leadTime') }}</th>
+                <th>{{ t('orders.submittedTable.expectedDelivery') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="order in restockingOrders" :key="order.id">
+                <td><strong>{{ order.id }}</strong></td>
+                <td>
+                  <div v-for="item in order.items" :key="item.sku" class="submitted-item">
+                    {{ translateProductName(item.name) }} x {{ item.quantity }}
+                  </div>
+                </td>
+                <td><strong>{{ currencySymbol }}{{ formatMoney(order.total) }}</strong></td>
+                <td>{{ formatSafeDate(order.submitted_date) }}</td>
+                <td>{{ t('orders.leadTimeDays', { days: order.lead_time_days }) }}</td>
+                <td>{{ formatSafeDate(order.expected_delivery_date, true) }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
     </div>
   </div>
 </template>
@@ -87,7 +123,7 @@ import { useI18n } from '../composables/useI18n'
 export default {
   name: 'Orders',
   setup() {
-    const { t, currentCurrency, translateProductName, translateCustomerName } = useI18n()
+    const { t, currentCurrency, currentLocale, translateProductName, translateCustomerName } = useI18n()
 
     const currencySymbol = computed(() => {
       return currentCurrency.value === 'JPY' ? '¥' : '$'
@@ -105,11 +141,17 @@ export default {
       getCurrentFilters
     } = useFilters()
 
+    // Only the most recent loadOrders call may write results (guards against out-of-order responses)
+    let ordersToken = 0
+
     const loadOrders = async () => {
+      const token = ++ordersToken
       try {
         loading.value = true
+        error.value = null
         const filters = getCurrentFilters()
         const fetchedOrders = await api.getOrders(filters)
+        if (token !== ordersToken) return
 
         // Sort orders by order_date (earliest first)
         orders.value = fetchedOrders.sort((a, b) => {
@@ -118,9 +160,10 @@ export default {
           return dateA - dateB
         })
       } catch (err) {
+        if (token !== ordersToken) return
         error.value = 'Failed to load orders: ' + err.message
       } finally {
-        loading.value = false
+        if (token === ordersToken) loading.value = false
       }
     }
 
@@ -153,9 +196,58 @@ export default {
       })
     }
 
-    onMounted(loadOrders)
+    // Submitted restocking orders; a failure here must not break the main orders table
+    const restockingOrders = ref([])
+    const restockingError = ref(null)
+
+    // Latest-call-wins guard, as for loadOrders
+    let restockingToken = 0
+
+    const loadRestockingOrders = async () => {
+      const token = ++restockingToken
+      try {
+        restockingError.value = null
+        const result = await api.getRestockingOrders()
+        if (token !== restockingToken) return
+        restockingOrders.value = result
+      } catch (err) {
+        if (token !== restockingToken) return
+        restockingError.value = t('orders.submittedLoadFailed')
+      }
+    }
+
+    // Two-decimal money display, matching Inventory.vue
+    const formatMoney = (value) => {
+      return (Number(value) || 0).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })
+    }
+
+    // Guards against invalid dates; date-only strings (UTC) are formatted in UTC to avoid day shifts.
+    // Timestamps with an explicit offset/Z (e.g. 2026-12-08T10:42:08+00:00) render in the user's local time;
+    // legacy timestamps without an offset were stored as UTC, so they are treated as UTC too.
+    const formatSafeDate = (dateString, dateOnly = false) => {
+      if (typeof dateString !== 'string' || !dateString) return '-'
+      const hasTime = dateString.includes('T')
+      const hasOffset = /(Z|[+-]\d{2}:?\d{2})$/i.test(dateString)
+      const date = new Date(hasTime && !hasOffset ? dateString + 'Z' : dateString)
+      if (isNaN(date.getTime())) return '-'
+      const options = { year: 'numeric', month: 'short', day: 'numeric' }
+      if (dateOnly) options.timeZone = 'UTC'
+      return date.toLocaleDateString(currentLocale.value === 'ja' ? 'ja-JP' : 'en-US', options)
+    }
+
+    onMounted(() => {
+      loadOrders()
+      loadRestockingOrders()
+    })
 
     return {
+      restockingOrders,
+      restockingError,
+      formatSafeDate,
+      formatMoney,
       t,
       loading,
       error,
@@ -275,5 +367,17 @@ export default {
 .item-meta {
   font-size: 0.813rem;
   color: #64748b;
+}
+
+.submitted-item {
+  font-size: 0.875rem;
+  color: #0f172a;
+}
+
+.empty-state {
+  padding: 2rem 1.5rem;
+  text-align: center;
+  color: #64748b;
+  font-size: 0.938rem;
 }
 </style>

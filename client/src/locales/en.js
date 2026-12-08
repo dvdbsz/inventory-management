@@ -6,6 +6,7 @@ export default {
     orders: 'Orders',
     finance: 'Finance',
     demandForecast: 'Demand Forecast',
+    restocking: 'Restocking',
     companyName: 'Catalyst Components',
     subtitle: 'Inventory Management System'
   },
@@ -126,7 +127,19 @@ export default {
       status: 'Status',
       expectedDelivery: 'Expected Delivery',
       actualDelivery: 'Actual Delivery'
-    }
+    },
+    submittedTitle: 'Submitted Orders',
+    submittedEmpty: 'No restocking orders have been submitted yet',
+    submittedLoadFailed: 'Submitted orders could not be loaded',
+    submittedTable: {
+      orderId: 'Order ID',
+      items: 'Items',
+      total: 'Total',
+      submitted: 'Submitted',
+      leadTime: 'Lead Time',
+      expectedDelivery: 'Expected Delivery'
+    },
+    leadTimeDays: '{days} days'
   },
 
   // Finance/Spending
@@ -186,6 +199,41 @@ export default {
       trend: 'Trend',
       period: 'Period'
     }
+  },
+
+  // Restocking
+  restocking: {
+    title: 'Restocking',
+    description: 'Choose a budget and review the recommended restocking order based on forecasted demand',
+    budget: 'Restocking Budget',
+    budgetHint: 'Drag the slider to set the budget. Items are funded by largest shortfall first.',
+    maxBudget: 'Full restock: {amount}',
+    totalCost: 'Order Total',
+    remaining: 'Remaining Budget',
+    recommendedItems: 'Recommended Items',
+    shortfallNote: 'Shortfall = forecasted demand minus quantity on hand',
+    table: {
+      sku: 'SKU',
+      name: 'Item Name',
+      shortfall: 'Shortfall',
+      quantity: 'Order Qty',
+      unitCost: 'Unit Cost',
+      lineCost: 'Line Cost',
+      leadTime: 'Lead Time',
+      coverage: 'Coverage'
+    },
+    coverage: {
+      full: 'Fully covered',
+      partial: 'Partially covered by budget',
+      none: 'Not covered by budget'
+    },
+    placeOrder: 'Place Order',
+    submitting: 'Submitting...',
+    success: 'Order {id} placed. Expected delivery: {date}.',
+    submitFailed: 'Failed to place order',
+    loadFailed: 'Failed to load restocking data',
+    empty: 'No restocking needed. On-hand stock covers forecasted demand for the current filters.',
+    emptyBudget: 'Increase the budget to see recommended items.'
   },
 
   // Filters

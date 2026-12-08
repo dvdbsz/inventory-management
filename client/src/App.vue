@@ -22,6 +22,9 @@
           <router-link to="/demand" :class="{ active: $route.path === '/demand' }">
             {{ t('nav.demandForecast') }}
           </router-link>
+          <router-link to="/restocking" :class="{ active: $route.path === '/restocking' }">
+            {{ t('nav.restocking') }}
+          </router-link>
           <router-link to="/reports" :class="{ active: $route.path === '/reports' }">
             Reports
           </router-link>
@@ -209,10 +212,18 @@ body {
   margin-right: 1rem;
 }
 
+/* Logo, language switcher and profile never shrink; only the tab strip gives way */
+.nav-container > .logo,
+.nav-container > .language-switcher,
+.nav-container > .profile-menu {
+  flex-shrink: 0;
+}
+
 .logo {
   display: flex;
   align-items: baseline;
   gap: 0.75rem;
+  white-space: nowrap;
 }
 
 .logo h1 {
@@ -264,6 +275,61 @@ body {
   right: 0;
   height: 2px;
   background: #2563eb;
+}
+
+/* Narrower windows: 7 tabs no longer fit at full size, so tighten progressively */
+.nav-tabs {
+  min-width: 0;
+}
+
+.nav-tabs a {
+  white-space: nowrap;
+}
+
+@media (max-width: 1500px) {
+  .subtitle {
+    display: none;
+  }
+
+  .nav-container {
+    padding: 0 1rem;
+  }
+
+  .nav-tabs a {
+    padding: 0.625rem 0.75rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media (max-width: 1200px) {
+  .nav-container > .nav-tabs {
+    margin-right: 0.5rem;
+  }
+
+  .nav-container > .language-switcher {
+    margin-right: 0.5rem;
+  }
+
+  .nav-tabs {
+    gap: 0;
+    /* Last resort: scroll the tab strip instead of pushing the switcher off-screen */
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nav-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nav-tabs a {
+    padding: 0.5rem 0.5rem;
+    font-size: 0.813rem;
+  }
+
+  /* overflow clips the -1px underline offset, so keep it inside the link */
+  .nav-tabs a.active::after {
+    bottom: 0;
+  }
 }
 
 .main-content {

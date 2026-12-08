@@ -6,6 +6,7 @@ export default {
     orders: '注文',
     finance: '財務',
     demandForecast: '需要予測',
+    restocking: '補充発注',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
   },
@@ -126,7 +127,19 @@ export default {
       status: 'ステータス',
       expectedDelivery: '予定配達日',
       actualDelivery: '実際の配達日'
-    }
+    },
+    submittedTitle: '発注済み注文',
+    submittedEmpty: '送信済みの補充発注はまだありません',
+    submittedLoadFailed: '発注済み注文を読み込めませんでした',
+    submittedTable: {
+      orderId: '注文ID',
+      items: '品目',
+      total: '合計',
+      submitted: '発注日',
+      leadTime: 'リードタイム',
+      expectedDelivery: '予定納期'
+    },
+    leadTimeDays: '{days}日'
   },
 
   // Finance/Spending
@@ -186,6 +199,41 @@ export default {
       trend: 'トレンド',
       period: '期間'
     }
+  },
+
+  // Restocking
+  restocking: {
+    title: '補充発注',
+    description: '予算を設定し、需要予測に基づく推奨補充発注を確認します',
+    budget: '補充予算',
+    budgetHint: 'スライダーで予算を設定します。不足数の多い品目から順に割り当てられます。',
+    maxBudget: '全品補充: {amount}',
+    totalCost: '発注合計',
+    remaining: '残り予算',
+    recommendedItems: '推奨品目',
+    shortfallNote: '不足数 = 予測需要 - 手持在庫',
+    table: {
+      sku: 'SKU',
+      name: '品目名',
+      shortfall: '不足数',
+      quantity: '発注数量',
+      unitCost: '単価',
+      lineCost: '明細金額',
+      leadTime: 'リードタイム',
+      coverage: '充足状況'
+    },
+    coverage: {
+      full: '全数充足',
+      partial: '予算により一部のみ充足',
+      none: '予算不足のため対象外'
+    },
+    placeOrder: '発注する',
+    submitting: '送信中...',
+    success: '注文 {id} を発注しました。予定納期: {date}',
+    submitFailed: '発注に失敗しました',
+    loadFailed: '補充データの読み込みに失敗しました',
+    empty: '補充は不要です。現在のフィルターでは手持在庫が予測需要を満たしています。',
+    emptyBudget: '予算を増やすと推奨品目が表示されます。'
   },
 
   // Filters
@@ -359,7 +407,14 @@ export default {
     '48V DC Power Supply Unit': '48V DC電源ユニット',
     'USB-C PD 100W Power Supply': 'USB-C PD 100W電源',
     'Battery Backup Power Supply': 'バッテリバックアップ電源',
-    'Adjustable Bench Power Supply': '可変ベンチ電源'
+    'Adjustable Bench Power Supply': '可変ベンチ電源',
+    'Industrial Widget Type A': '産業用ウィジェットA型',
+    'Steel Bearing Assembly': 'スチールベアリング組立',
+    'High-Temperature Gasket': '耐熱ガスケット',
+    'Electric Motor 5HP': '電動モーター5HP',
+    'Oil Filter Cartridge': 'オイルフィルターカートリッジ',
+    'Pressure Relief Valve': '圧力逃がし弁',
+    'Logic Controller Board': 'ロジックコントローラーボード'
   },
 
   // Customer Names
