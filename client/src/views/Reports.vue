@@ -92,7 +92,7 @@
                   <span v-else>-</span>
                 </td>
                 <td>
-                  <span v-if="row.hasPrevious" :class="row.changeClass">{{ row.growthText }}</span>
+                  <span v-if="row.hasPrevious" :class="row.growthClass">{{ row.growthText }}</span>
                   <span v-else>-</span>
                 </td>
               </tr>
@@ -132,7 +132,6 @@ import { useI18n } from '../composables/useI18n'
 import { formatCurrencyWithDecimals } from '../utils/currency'
 
 const CHART_MAX_HEIGHT = 200
-const MONTH_KEYS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
 
 export default {
   name: 'Reports',
@@ -205,8 +204,14 @@ export default {
 
     const formatInteger = (value) => (Number(value) || 0).toLocaleString(numberLocale.value)
 
+    // Rounds to 1 decimal first so the sign is decided on what is displayed ("+0.0%" can't happen)
+    const roundPercent = (value) => {
+      const rounded = Math.round((Number(value) || 0) * 10) / 10
+      return rounded === 0 ? 0 : rounded
+    }
+
     const formatPercent = (value, signed = false) => {
-      const num = Number(value) || 0
+      const num = roundPercent(value)
       const text = num.toLocaleString(numberLocale.value, {
         minimumFractionDigits: 1,
         maximumFractionDigits: 1
@@ -214,14 +219,29 @@ export default {
       return (signed && num > 0 ? '+' : '') + text + '%'
     }
 
-    // Convert YYYY-MM into "<localized month> YYYY"; falls back to the raw string when invalid
+    // Convert YYYY-MM into a locale-correct "month year" (en: "Jan 2025", ja: "2025年1月");
+    // falls back to the raw string when invalid
     const formatMonth = (monthStr) => {
       const match = /^(\d{4})-(\d{2})$/.exec(String(monthStr))
       if (!match) return String(monthStr ?? '')
       const monthNumber = Number(match[2])
       if (monthNumber < 1 || monthNumber > 12) return String(monthStr)
-      return `${t('months.' + MONTH_KEYS[monthNumber - 1])} ${match[1]}`
+      return new Intl.DateTimeFormat(numberLocale.value, {
+        year: 'numeric',
+        month: 'short',
+        timeZone: 'UTC'
+      }).format(new Date(Date.UTC(Number(match[1]), monthNumber - 1, 1)))
     }
+
+    // YYYY-MM of the calendar month before the given one, or null when invalid
+    const previousMonthKey = (monthStr) => {
+      const match = /^(\d{4})-(\d{2})$/.exec(String(monthStr))
+      if (!match) return null
+      const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 2, 1))
+      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`
+    }
+
+    const signClass = (value) => (value > 0 ? 'positive-change' : value < 0 ? 'negative-change' : '')
 
     const getFulfillmentClass = (rate) => {
       if (rate >= 90) return 'badge success'
@@ -246,39 +266,42 @@ export default {
       })
     )
 
-    // Month-over-month rows (change vs the previous month in the list)
-    const monthlyRows = computed(() =>
-      monthlyData.value.map((m, index) => {
+    // Month-over-month rows. Each row is compared with the actual previous calendar month;
+    // when that month has no data (e.g. hidden by filters) there is no comparison, never a multi-month jump.
+    const monthlyRows = computed(() => {
+      const revenueByMonth = new Map(monthlyData.value.map((m) => [m.month, Number(m.revenue) || 0]))
+      return monthlyData.value.map((m) => {
         const revenue = Number(m.revenue) || 0
+        const previousKey = previousMonthKey(m.month)
+        const hasPrevious = previousKey !== null && revenueByMonth.has(previousKey)
         const row = {
           month: m.month,
           label: formatMonth(m.month),
           orders: m.order_count,
           revenue,
-          hasPrevious: index > 0,
+          hasPrevious,
           changeText: '',
           growthText: '',
-          changeClass: ''
+          changeClass: '',
+          growthClass: ''
         }
-        if (index > 0) {
-          const previous = Number(monthlyData.value[index - 1].revenue) || 0
+        if (hasPrevious) {
+          const previous = revenueByMonth.get(previousKey)
           const change = revenue - previous
-          if (change > 0) {
-            row.changeText = '+' + formatMoney(change)
-            row.changeClass = 'positive-change'
-          } else if (change < 0) {
-            row.changeText = '-' + formatMoney(Math.abs(change))
-            row.changeClass = 'negative-change'
+          row.changeClass = signClass(change)
+          row.changeText = change === 0 ? formatMoney(0) : (change > 0 ? '+' : '-') + formatMoney(Math.abs(change))
+          if (previous === 0) {
+            row.growthText = t('reports.notAvailable')
+            row.growthClass = row.changeClass
           } else {
-            row.changeText = formatMoney(0)
+            const growth = (change / previous) * 100
+            row.growthText = formatPercent(growth, true)
+            row.growthClass = signClass(roundPercent(growth))
           }
-          row.growthText = previous === 0
-            ? t('reports.notAvailable')
-            : formatPercent((change / previous) * 100, true)
         }
         return row
       })
-    )
+    })
 
     // Reload whenever any global filter changes
     watch([selectedPeriod, selectedLocation, selectedCategory, selectedStatus], () => {
