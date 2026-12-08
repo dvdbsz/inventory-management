@@ -101,7 +101,7 @@
                     {{ translateProductName(item.name) }} x {{ item.quantity }}
                   </div>
                 </td>
-                <td><strong>{{ currencySymbol }}{{ order.total.toLocaleString() }}</strong></td>
+                <td><strong>{{ currencySymbol }}{{ formatMoney(order.total) }}</strong></td>
                 <td>{{ formatSafeDate(order.submitted_date) }}</td>
                 <td>{{ t('orders.leadTimeDays', { days: order.lead_time_days }) }}</td>
                 <td>{{ formatSafeDate(order.expected_delivery_date, true) }}</td>
@@ -141,11 +141,17 @@ export default {
       getCurrentFilters
     } = useFilters()
 
+    // Only the most recent loadOrders call may write results (guards against out-of-order responses)
+    let ordersToken = 0
+
     const loadOrders = async () => {
+      const token = ++ordersToken
       try {
         loading.value = true
+        error.value = null
         const filters = getCurrentFilters()
         const fetchedOrders = await api.getOrders(filters)
+        if (token !== ordersToken) return
 
         // Sort orders by order_date (earliest first)
         orders.value = fetchedOrders.sort((a, b) => {
@@ -154,9 +160,10 @@ export default {
           return dateA - dateB
         })
       } catch (err) {
+        if (token !== ordersToken) return
         error.value = 'Failed to load orders: ' + err.message
       } finally {
-        loading.value = false
+        if (token === ordersToken) loading.value = false
       }
     }
 
@@ -193,18 +200,38 @@ export default {
     const restockingOrders = ref([])
     const restockingError = ref(null)
 
+    // Latest-call-wins guard, as for loadOrders
+    let restockingToken = 0
+
     const loadRestockingOrders = async () => {
+      const token = ++restockingToken
       try {
         restockingError.value = null
-        restockingOrders.value = await api.getRestockingOrders()
+        const result = await api.getRestockingOrders()
+        if (token !== restockingToken) return
+        restockingOrders.value = result
       } catch (err) {
+        if (token !== restockingToken) return
         restockingError.value = t('orders.submittedLoadFailed')
       }
     }
 
-    // Guards against invalid dates; date-only strings (UTC) are formatted in UTC to avoid day shifts
+    // Two-decimal money display, matching Inventory.vue
+    const formatMoney = (value) => {
+      return (Number(value) || 0).toLocaleString(undefined, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })
+    }
+
+    // Guards against invalid dates; date-only strings (UTC) are formatted in UTC to avoid day shifts.
+    // Timestamps with an explicit offset/Z (e.g. 2026-12-08T10:42:08+00:00) render in the user's local time;
+    // legacy timestamps without an offset were stored as UTC, so they are treated as UTC too.
     const formatSafeDate = (dateString, dateOnly = false) => {
-      const date = new Date(dateString)
+      if (typeof dateString !== 'string' || !dateString) return '-'
+      const hasTime = dateString.includes('T')
+      const hasOffset = /(Z|[+-]\d{2}:?\d{2})$/i.test(dateString)
+      const date = new Date(hasTime && !hasOffset ? dateString + 'Z' : dateString)
       if (isNaN(date.getTime())) return '-'
       const options = { year: 'numeric', month: 'short', day: 'numeric' }
       if (dateOnly) options.timeZone = 'UTC'
@@ -220,6 +247,7 @@ export default {
       restockingOrders,
       restockingError,
       formatSafeDate,
+      formatMoney,
       t,
       loading,
       error,
