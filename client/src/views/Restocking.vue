@@ -13,7 +13,7 @@
           <h3 class="card-title">{{ t('restocking.budget') }}</h3>
         </div>
         <div class="budget-body">
-          <div class="budget-amount">{{ currencySymbol }}{{ formatMoney(budget) }}</div>
+          <div class="budget-amount">{{ formatMoney(budget) }}</div>
           <input
             v-model.number="budget"
             type="range"
@@ -26,8 +26,8 @@
             :aria-label="t('restocking.budget')"
           />
           <div class="slider-scale">
-            <span>{{ currencySymbol }}{{ formatMoney(0) }}</span>
-            <span>{{ t('restocking.maxBudget', { amount: currencySymbol + formatMoney(maxBudget) }) }}</span>
+            <span>{{ formatMoney(0) }}</span>
+            <span>{{ t('restocking.maxBudget', { amount: formatMoney(maxBudget) }) }}</span>
           </div>
           <p class="hint">{{ t('restocking.budgetHint') }}</p>
         </div>
@@ -36,11 +36,11 @@
       <div class="stats-grid">
         <div class="stat-card info">
           <div class="stat-label">{{ t('restocking.totalCost') }}</div>
-          <div class="stat-value">{{ currencySymbol }}{{ formatMoney(totalCost) }}</div>
+          <div class="stat-value">{{ formatMoney(totalCost) }}</div>
         </div>
         <div class="stat-card success">
           <div class="stat-label">{{ t('restocking.remaining') }}</div>
-          <div class="stat-value">{{ currencySymbol }}{{ formatMoney(remainingBudget) }}</div>
+          <div class="stat-value">{{ formatMoney(remainingBudget) }}</div>
         </div>
       </div>
 
@@ -71,8 +71,8 @@
                 <td>{{ translateProductName(item.name) }}</td>
                 <td>{{ item.shortfall }}</td>
                 <td><strong>{{ item.quantity }}</strong></td>
-                <td>{{ currencySymbol }}{{ formatMoney(item.unit_cost) }}</td>
-                <td>{{ currencySymbol }}{{ formatMoney(item.line_cost) }}</td>
+                <td>{{ formatMoney(item.unit_cost) }}</td>
+                <td>{{ formatMoney(item.line_cost) }}</td>
                 <td>{{ t('orders.leadTimeDays', { days: item.lead_time_days }) }}</td>
                 <td>
                   <span :class="['badge', coverageClass(item.coverage)]">
@@ -106,27 +106,22 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { formatCurrencyWithDecimals } from '../utils/currency'
 
 // Money is handled in integer cents to avoid floating point drift
 const toCents = (value) => Math.round((Number(value) || 0) * 100)
-
-// Two-decimal display matching Inventory.vue; never renders "-0.00"
-const formatMoney = (value) => {
-  const n = Number(value) || 0
-  return (Math.abs(n) < 0.005 ? 0 : n).toLocaleString(undefined, {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
-  })
-}
 
 export default {
   name: 'Restocking',
   setup() {
     const { t, currentCurrency, currentLocale, translateProductName } = useI18n()
 
-    const currencySymbol = computed(() => {
-      return currentCurrency.value === 'JPY' ? '¥' : '$'
-    })
+    // Amounts are USD in state and on the server (budget, validation); only the display is converted,
+    // with the same helper as Reports/Dashboard. Never renders "-0.00".
+    const formatMoney = (value) => {
+      const n = Number(value) || 0
+      return formatCurrencyWithDecimals(Math.abs(n) < 0.005 ? 0 : n, currentCurrency.value, 2)
+    }
 
     const loading = ref(true)
     const error = ref(null)
@@ -322,7 +317,6 @@ export default {
       orderedItems,
       totalCost,
       remainingBudget,
-      currencySymbol,
       translateProductName,
       coverageClass,
       submitting,

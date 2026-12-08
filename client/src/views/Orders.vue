@@ -56,7 +56,7 @@
                     <div class="items-dropdown">
                       <div v-for="(item, idx) in order.items" :key="idx" class="item-entry">
                         <span class="item-name">{{ translateProductName(item.name) }}</span>
-                        <span class="item-meta">{{ t('orders.quantity') }}: {{ item.quantity }} @ {{ currencySymbol }}{{ item.unit_price }}</span>
+                        <span class="item-meta">{{ t('orders.quantity') }}: {{ item.quantity }} @ {{ formatMoney(item.unit_price) }}</span>
                       </div>
                     </div>
                   </details>
@@ -68,7 +68,7 @@
                 </td>
                 <td class="col-date">{{ formatDate(order.order_date) }}</td>
                 <td class="col-date">{{ formatDate(order.expected_delivery) }}</td>
-                <td class="col-value"><strong>{{ currencySymbol }}{{ order.total_value.toLocaleString() }}</strong></td>
+                <td class="col-value"><strong>{{ formatMoney(order.total_value) }}</strong></td>
               </tr>
             </tbody>
           </table>
@@ -101,7 +101,7 @@
                     {{ translateProductName(item.name) }} x {{ item.quantity }}
                   </div>
                 </td>
-                <td><strong>{{ currencySymbol }}{{ formatMoney(order.total) }}</strong></td>
+                <td><strong>{{ formatMoney(order.total) }}</strong></td>
                 <td>{{ formatSafeDate(order.submitted_date) }}</td>
                 <td>{{ t('orders.leadTimeDays', { days: order.lead_time_days }) }}</td>
                 <td>{{ formatSafeDate(order.expected_delivery_date, true) }}</td>
@@ -119,15 +119,13 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { formatCurrencyWithDecimals } from '../utils/currency'
 
 export default {
   name: 'Orders',
   setup() {
     const { t, currentCurrency, currentLocale, translateProductName, translateCustomerName } = useI18n()
 
-    const currencySymbol = computed(() => {
-      return currentCurrency.value === 'JPY' ? '¥' : '$'
-    })
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
@@ -216,13 +214,8 @@ export default {
       }
     }
 
-    // Two-decimal money display, matching Inventory.vue
-    const formatMoney = (value) => {
-      return (Number(value) || 0).toLocaleString(undefined, {
-        minimumFractionDigits: 2,
-        maximumFractionDigits: 2
-      })
-    }
+    // Amounts from the API are USD; convert for display with the shared helper (same scale as Reports/Dashboard)
+    const formatMoney = (value) => formatCurrencyWithDecimals(Number(value) || 0, currentCurrency.value, 2)
 
     // Guards against invalid dates; date-only strings (UTC) are formatted in UTC to avoid day shifts.
     // Timestamps with an explicit offset/Z (e.g. 2026-12-08T10:42:08+00:00) render in the user's local time;
@@ -255,7 +248,6 @@ export default {
       getOrdersByStatus,
       getOrderStatusClass,
       formatDate,
-      currencySymbol,
       translateProductName,
       translateCustomerName
     }
