@@ -241,3 +241,39 @@ class TestRootEndpoint:
         assert "version" in data
         assert isinstance(data["message"], str)
         assert isinstance(data["version"], str)
+
+
+class TestReportsEndpoints:
+    """Test suite for /api/reports/* (quarterly and monthly trends)."""
+
+    def test_quarterly_unfiltered_matches_orders(self, client):
+        orders = client.get("/api/orders").json()
+        data = client.get("/api/reports/quarterly").json()
+        assert sum(q["total_orders"] for q in data) == len(orders)
+        assert [q["quarter"] for q in data] == sorted(q["quarter"] for q in data)
+        for q in data:
+            assert 0 <= q["fulfillment_rate"] <= 100
+
+    def test_quarterly_warehouse_filter(self, client):
+        orders = client.get("/api/orders?warehouse=Tokyo").json()
+        data = client.get("/api/reports/quarterly?warehouse=Tokyo").json()
+        assert sum(q["total_orders"] for q in data) == len(orders)
+        assert sum(q["total_revenue"] for q in data) == pytest.approx(sum(o["total_value"] for o in orders))
+
+    def test_monthly_trends_filters_match_orders(self, client):
+        qs = "warehouse=London&category=Sensors&status=Delivered"
+        orders = client.get(f"/api/orders?{qs}").json()
+        data = client.get(f"/api/reports/monthly-trends?{qs}").json()
+        assert sum(m["order_count"] for m in data) == len(orders)
+        assert all(m["delivered_count"] == m["order_count"] for m in data)
+
+    def test_monthly_trends_month_and_quarter_filter(self, client):
+        data = client.get("/api/reports/monthly-trends?month=2025-03").json()
+        assert [m["month"] for m in data] == ["2025-03"]
+        data = client.get("/api/reports/monthly-trends?month=Q2-2025").json()
+        assert [m["month"] for m in data] == ["2025-04", "2025-05", "2025-06"]
+
+    def test_all_values_are_ignored(self, client):
+        base = client.get("/api/reports/monthly-trends").json()
+        same = client.get("/api/reports/monthly-trends?warehouse=all&category=all&status=all&month=all").json()
+        assert base == same
