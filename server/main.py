@@ -1,8 +1,9 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from datetime import date, datetime, timedelta
 from typing import List, Optional
 from pydantic import BaseModel
-from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
+from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restocking_orders
 
 app = FastAPI(title="Factory Inventory Management System")
 
@@ -67,6 +68,8 @@ class InventoryItem(BaseModel):
     unit_cost: float
     location: str
     last_updated: str
+    # Supplier lead time used by restocking orders; default for items without a specific value
+    lead_time_days: int = 14
 
 class Order(BaseModel):
     id: str
@@ -119,6 +122,33 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+class RestockingItemRequest(BaseModel):
+    sku: str
+    quantity: int
+
+class CreateRestockingOrderRequest(BaseModel):
+    budget: float
+    items: List[RestockingItemRequest]
+
+class RestockingOrderLine(BaseModel):
+    sku: str
+    name: str
+    quantity: int
+    unit_cost: float
+    line_cost: float
+    lead_time_days: int
+
+class RestockingOrder(BaseModel):
+    id: str
+    items: List[RestockingOrderLine]
+    total: float
+    budget: float
+    submitted_date: str
+    # Order lead time = slowest line, since the order is complete only when every line has arrived
+    lead_time_days: int
+    expected_delivery_date: str
+    status: str
 
 # API endpoints
 @app.get("/")
@@ -303,6 +333,53 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restocking-orders", response_model=List[RestockingOrder])
+def get_restocking_orders():
+    """Submitted restocking orders, most recent first"""
+    return list(reversed(restocking_orders))
+
+@app.post("/api/restocking-orders", response_model=RestockingOrder, status_code=201)
+def create_restocking_order(request: CreateRestockingOrderRequest):
+    """Submit a restocking order. Costs and lead times are recomputed from server data, never trusted from the client."""
+    if not request.items:
+        raise HTTPException(status_code=400, detail="Order must contain at least one item")
+
+    by_sku = {item["sku"]: item for item in inventory_items}
+    lines = []
+    for requested in request.items:
+        if requested.quantity <= 0:
+            raise HTTPException(status_code=400, detail=f"Invalid quantity for {requested.sku}")
+        stock = by_sku.get(requested.sku)
+        if stock is None:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {requested.sku}")
+        lines.append({
+            "sku": stock["sku"],
+            "name": stock["name"],
+            "quantity": requested.quantity,
+            "unit_cost": stock["unit_cost"],
+            "line_cost": round(stock["unit_cost"] * requested.quantity, 2),
+            "lead_time_days": stock.get("lead_time_days", 14),
+        })
+
+    total = round(sum(line["line_cost"] for line in lines), 2)
+    if total > request.budget:
+        raise HTTPException(status_code=400, detail="Order total exceeds the budget")
+
+    lead_time = max(line["lead_time_days"] for line in lines)
+    today = date.today()
+    order = {
+        "id": f"RO-{len(restocking_orders) + 1:04d}",
+        "items": lines,
+        "total": total,
+        "budget": request.budget,
+        "submitted_date": datetime.now().isoformat(timespec="seconds"),
+        "lead_time_days": lead_time,
+        "expected_delivery_date": (today + timedelta(days=lead_time)).isoformat(),
+        "status": "Submitted",
+    }
+    restocking_orders.append(order)
+    return order
 
 if __name__ == "__main__":
     import uvicorn
