@@ -25,8 +25,11 @@
           <router-link to="/restocking" :class="{ active: $route.path === '/restocking' }">
             {{ t('nav.restocking') }}
           </router-link>
+          <router-link to="/backlog" :class="{ active: $route.path === '/backlog' }">
+            {{ t('nav.backlog') }}
+          </router-link>
           <router-link to="/reports" :class="{ active: $route.path === '/reports' }">
-            Reports
+            {{ t('nav.reports') }}
           </router-link>
         </nav>
         <LanguageSwitcher />
@@ -277,7 +280,7 @@ body {
   background: #2563eb;
 }
 
-/* Narrower windows: 7 tabs no longer fit at full size, so tighten progressively */
+/* Narrower windows: 8 tabs no longer fit at full size, so tighten progressively */
 .nav-tabs {
   min-width: 0;
 }
@@ -295,9 +298,24 @@ body {
     padding: 0 1rem;
   }
 
+  /* 8 tabs: ~670px wide in en (14px font, 10px side padding) */
   .nav-tabs a {
-    padding: 0.625rem 0.75rem;
+    padding: 0.625rem 0.625rem;
     font-size: 0.875rem;
+  }
+}
+
+/* ~604px of tabs (13px font, 8px padding); user name text is dropped to free ~85px */
+@media (max-width: 1360px) {
+  .nav-tabs a {
+    padding: 0.625rem 0.5rem;
+    font-size: 0.813rem;
+  }
+}
+
+@media (max-width: 1250px) {
+  .nav-container .profile-menu .profile-name {
+    display: none;
   }
 }
 
@@ -322,8 +340,8 @@ body {
   }
 
   .nav-tabs a {
-    padding: 0.5rem 0.5rem;
-    font-size: 0.813rem;
+    padding: 0.5rem 0.375rem;
+    font-size: 0.75rem;
   }
 
   /* overflow clips the -1px underline offset, so keep it inside the link */
