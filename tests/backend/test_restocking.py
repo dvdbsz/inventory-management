@@ -83,3 +83,85 @@ class TestGetRestockingOrders:
         data = client.get("/api/restocking-orders").json()
         assert [o["items"][0]["sku"] for o in data] == ["BRG-102", "WDG-001"]
         assert data[0]["id"] != data[1]["id"]
+
+
+class TestRestockingValidation:
+    @pytest.mark.parametrize("budget", [-1, -0.01])
+    def test_negative_budget_rejected(self, client, budget):
+        response = client.post(
+            "/api/restocking-orders",
+            json={"budget": budget, "items": [{"sku": "WDG-001", "quantity": 1}]},
+        )
+        assert response.status_code == 422
+        assert mock_data.restocking_orders == []
+
+    @pytest.mark.parametrize("raw_budget", ["NaN", "Infinity", "-Infinity"])
+    def test_non_finite_budget_rejected(self, client, raw_budget):
+        # Python's json accepts these literals, so send the raw body to simulate a hostile client
+        body = '{"budget": %s, "items": [{"sku": "WDG-001", "quantity": 1}]}' % raw_budget
+        response = client.post(
+            "/api/restocking-orders", content=body, headers={"Content-Type": "application/json"}
+        )
+        assert response.status_code == 422
+        assert mock_data.restocking_orders == []
+
+    def test_duplicate_sku_rejected(self, client):
+        response = client.post(
+            "/api/restocking-orders",
+            json={"budget": 100000, "items": [
+                {"sku": "WDG-001", "quantity": 1}, {"sku": "WDG-001", "quantity": 2}]},
+        )
+        assert response.status_code == 400
+        assert "Duplicate" in response.json()["detail"]
+        assert mock_data.restocking_orders == []
+
+    def test_quantity_upper_bound(self, client):
+        response = client.post(
+            "/api/restocking-orders",
+            json={"budget": 1e12, "items": [{"sku": "WDG-001", "quantity": 100001}]},
+        )
+        assert response.status_code == 400
+
+    def test_zero_budget_cannot_buy_anything(self, client):
+        response = client.post(
+            "/api/restocking-orders",
+            json={"budget": 0, "items": [{"sku": "WDG-001", "quantity": 1}]},
+        )
+        assert response.status_code == 400
+
+
+class TestRestockingIdsAndTimestamps:
+    def test_ids_unique_under_concurrency(self, client):
+        from concurrent.futures import ThreadPoolExecutor
+
+        def submit(_):
+            return client.post(
+                "/api/restocking-orders",
+                json={"budget": 100000, "items": [{"sku": "WDG-001", "quantity": 1}]},
+            ).json()["id"]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids = list(pool.map(submit, range(24)))
+        assert len(set(ids)) == 24
+        assert len(mock_data.restocking_orders) == 24
+
+    def test_ids_not_reused_after_list_shrinks(self, client):
+        first = client.post(
+            "/api/restocking-orders",
+            json={"budget": 100000, "items": [{"sku": "WDG-001", "quantity": 1}]},
+        ).json()["id"]
+        mock_data.restocking_orders.clear()
+        second = client.post(
+            "/api/restocking-orders",
+            json={"budget": 100000, "items": [{"sku": "WDG-001", "quantity": 1}]},
+        ).json()["id"]
+        assert first != second
+
+    def test_submitted_date_has_timezone(self, client):
+        from datetime import datetime
+
+        data = client.post(
+            "/api/restocking-orders",
+            json={"budget": 100000, "items": [{"sku": "WDG-001", "quantity": 1}]},
+        ).json()
+        assert datetime.fromisoformat(data["submitted_date"]).utcoffset() is not None

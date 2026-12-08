@@ -1,8 +1,12 @@
 from fastapi import FastAPI, HTTPException
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from datetime import date, datetime, timedelta
+from fastapi.responses import JSONResponse
+import itertools
+import threading
+from datetime import datetime, timedelta, timezone
 from typing import List, Optional
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders, restocking_orders
 
 app = FastAPI(title="Factory Inventory Management System")
@@ -55,6 +59,13 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc: RequestValidationError):
+    """Default 422 body echoes the rejected input, which crashes serialization for NaN/inf (500).
+    Return only location and message so invalid numbers produce a clean 422."""
+    errors = [{"loc": list(e.get("loc", [])), "msg": e.get("msg", ""), "type": e.get("type", "")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 # Data models
 class InventoryItem(BaseModel):
@@ -127,8 +138,18 @@ class RestockingItemRequest(BaseModel):
     sku: str
     quantity: int
 
+# Upper bound per line: far above any realistic restock, but stops absurd quantities
+MAX_RESTOCK_QUANTITY = 100000
+
+# IDs come from a monotonically increasing counter (not len(list)) guarded by a lock:
+# endpoints are sync, so FastAPI runs them in a thread pool and requests can interleave.
+_restocking_lock = threading.Lock()
+_restocking_id_counter = itertools.count(1)
+
 class CreateRestockingOrderRequest(BaseModel):
-    budget: float
+    # ge=0 and allow_inf_nan=False reject negative, NaN and infinite budgets
+    # (NaN would otherwise make `total > budget` always False and bypass the check)
+    budget: float = Field(ge=0, allow_inf_nan=False)
     items: List[RestockingItemRequest]
 
 class RestockingOrderLine(BaseModel):
@@ -346,10 +367,18 @@ def create_restocking_order(request: CreateRestockingOrderRequest):
         raise HTTPException(status_code=400, detail="Order must contain at least one item")
 
     by_sku = {item["sku"]: item for item in inventory_items}
+    seen_skus = set()
     lines = []
     for requested in request.items:
-        if requested.quantity <= 0:
-            raise HTTPException(status_code=400, detail=f"Invalid quantity for {requested.sku}")
+        if requested.quantity <= 0 or requested.quantity > MAX_RESTOCK_QUANTITY:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Quantity for {requested.sku} must be between 1 and {MAX_RESTOCK_QUANTITY}",
+            )
+        # One line per SKU: duplicates would be ambiguous (and break per-item keys in the UI)
+        if requested.sku in seen_skus:
+            raise HTTPException(status_code=400, detail=f"Duplicate SKU: {requested.sku}")
+        seen_skus.add(requested.sku)
         stock = by_sku.get(requested.sku)
         if stock is None:
             raise HTTPException(status_code=400, detail=f"Unknown SKU: {requested.sku}")
@@ -367,18 +396,20 @@ def create_restocking_order(request: CreateRestockingOrderRequest):
         raise HTTPException(status_code=400, detail="Order total exceeds the budget")
 
     lead_time = max(line["lead_time_days"] for line in lines)
-    today = date.today()
-    order = {
-        "id": f"RO-{len(restocking_orders) + 1:04d}",
-        "items": lines,
-        "total": total,
-        "budget": request.budget,
-        "submitted_date": datetime.now().isoformat(timespec="seconds"),
-        "lead_time_days": lead_time,
-        "expected_delivery_date": (today + timedelta(days=lead_time)).isoformat(),
-        "status": "Submitted",
-    }
-    restocking_orders.append(order)
+    # Timestamps are UTC with an explicit offset so browsers can convert to local time correctly
+    now = datetime.now(timezone.utc)
+    with _restocking_lock:
+        order = {
+            "id": f"RO-{next(_restocking_id_counter):04d}",
+            "items": lines,
+            "total": total,
+            "budget": request.budget,
+            "submitted_date": now.isoformat(timespec="seconds"),
+            "lead_time_days": lead_time,
+            "expected_delivery_date": (now.date() + timedelta(days=lead_time)).isoformat(),
+            "status": "Submitted",
+        }
+        restocking_orders.append(order)
     return order
 
 if __name__ == "__main__":
