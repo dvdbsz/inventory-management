@@ -33,7 +33,11 @@ jobs:
       - name: Run Claude Code
         id: claude
         uses: anthropics/claude-code-action@v1
+        env:
+          AWS_BEARER_TOKEN_BEDROCK: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+          AWS_REGION: eu-south-1
         with:
-          # Set ONE of these repository secrets; the unset one resolves to an empty string.
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Amazon Bedrock auth via Bedrock API key (bearer token); no AWS role/OIDC needed
+          use_bedrock: "true"
+          claude_args: |
+            --model eu.anthropic.claude-sonnet-5-5
